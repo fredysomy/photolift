@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corner editor</title>
+  <style>
+    :root { color-scheme: light dark; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #root { width: 100%; display: flex; flex-direction: column; align-items: center; }
+    canvas {
+      display: block;
+      width: 100%;
+      border-radius: 8px;
+      background: #111827;
+      cursor: crosshair;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #hint {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 6px 2px 0 2px;
+      font-size: 12px;
+      line-height: 18px;
+      color: #6b7280;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: 0; }
+    .red { background: #ef4444; } .green { background: #22c55e; }
+    .blue { background: #3b82f6; } .orange { background: #f59e0b; }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <canvas id="canvas" aria-label="Photograph corner editor"></canvas>
+    <div id="hint">
+      Drag a corner handle
+      <span class="dot red"></span>TL
+      <span class="dot green"></span>TR
+      <span class="dot blue"></span>BR
+      <span class="dot orange"></span>BL
+    </div>
+  </div>
+  <script>
+    (function () {
+      "use strict";
+
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      const hint = document.getElementById("hint");
+      const COLORS = ["#ef4444", "#22c55e", "#3b82f6", "#f59e0b"];
+      const LABELS = ["TL", "TR", "BR", "BL"];
+
+      const state = {
+        image: null,
+        imageSrc: null,
+        corners: null,
+        origW: 0,
+        origH: 0,
+        revision: null,
+        disabled: false,
+        dragging: -1,
+        hovered: -1,
+        cssW: 0,
+        cssH: 0,
+        dpr: 1,
+      };
+
+      function post(payload) {
+        window.parent.postMessage(Object.assign({ isStreamlitMessage: true }, payload), "*");
+      }
+
+      function setReady() {
+        post({ type: "streamlit:componentReady", apiVersion: 1 });
+      }
+
+      function setFrameHeight(height) {
+        post({ type: "streamlit:setFrameHeight", height: Math.ceil(height) });
+      }
+
+      function setComponentValue(value) {
+        post({ type: "streamlit:setComponentValue", value: value, dataType: "json" });
+      }
+
+      function geometry() {
+        const sx = state.cssW / Math.max(state.origW, 1);
+        const sy = state.cssH / Math.max(state.origH, 1);
+        return { sx, sy };
+      }
+
+      function cssToOriginal(x, y) {
+        const { sx, sy } = geometry();
+        const ox = Math.min(Math.max(x / Math.max(sx, 1e-9), 0), state.origW - 1);
+        const oy = Math.min(Math.max(y / Math.max(sy, 1e-9), 0), state.origH - 1);
+        return [Number(ox.toFixed(2)), Number(oy.toFixed(2))];
+      }
+
+      function originalToCss(point) {
+        const { sx, sy } = geometry();
+        return [point[0] * sx, point[1] * sy];
+      }
+
+      function resize() {
+        if (!state.image || !state.origW || !state.origH) {
+          setFrameHeight(70);
+          return;
+        }
+        const MAX_EDITOR_WIDTH = 480;
+        const MAX_EDITOR_HEIGHT = 360;
+        const containerWidth = Math.floor(document.documentElement.clientWidth || 900);
+        const available = Math.max(200, Math.min(MAX_EDITOR_WIDTH, containerWidth));
+        const aspect = state.image.naturalHeight / Math.max(state.image.naturalWidth, 1);
+        let cssW = available;
+        let cssH = cssW * aspect;
+        if (cssH > MAX_EDITOR_HEIGHT) {
+          cssH = MAX_EDITOR_HEIGHT;
+          cssW = cssH / Math.max(aspect, 1e-6);
+        }
+        state.cssW = Math.max(160, Math.round(cssW));
+        state.cssH = Math.max(120, Math.round(cssH));
+        state.dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2.5));
+        canvas.style.width = state.cssW + "px";
+        canvas.style.height = state.cssH + "px";
+        canvas.style.margin = "0 auto";
+        hint.style.width = state.cssW + "px";
+        hint.style.margin = "0 auto";
+        canvas.width = Math.round(state.cssW * state.dpr);
+        canvas.height = Math.round(state.cssH * state.dpr);
+        draw();
+        setFrameHeight(state.cssH + 36);
+      }
+
+      function draw() {
+        if (!state.image) return;
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        ctx.clearRect(0, 0, state.cssW, state.cssH);
+        ctx.globalAlpha = state.disabled ? 0.72 : 1.0;
+        ctx.drawImage(state.image, 0, 0, state.cssW, state.cssH);
+        ctx.globalAlpha = 1.0;
+
+        if (!Array.isArray(state.corners) || state.corners.length !== 4) return;
+        const points = state.corners.map(originalToCss);
+
+        // Dim everything outside the proposed quadrilateral.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, state.cssW, state.cssH);
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < 4; i += 1) ctx.lineTo(points[i][0], points[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.38)";
+        ctx.fill("evenodd");
+        ctx.restore();
+
+        // Outline.
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < 4; i += 1) ctx.lineTo(points[i][0], points[i][1]);
+        ctx.closePath();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#22d3ee";
+        ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+        ctx.shadowBlur = 5;
+        ctx.stroke();
+        ctx.restore();
+
+        // Edge labels at midpoints.
+        ctx.save();
+        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let i = 0; i < 4; i += 1) {
+          const a = points[i];
+          const b = points[(i + 1) % 4];
+          const mx = (a[0] + b[0]) / 2;
+          const my = (a[1] + b[1]) / 2;
+          ctx.beginPath();
+          ctx.arc(mx, my, 10, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+          ctx.fill();
+          ctx.fillStyle = "#f8fafc";
+          ctx.fillText(String(i + 1), mx, my + 0.5);
+        }
+        ctx.restore();
+
+        // Corner handles.
+        for (let i = 0; i < 4; i += 1) {
+          const isActive = state.dragging === i || state.hovered === i;
+          const radius = isActive ? 10 : 8;
+          const [x, y] = points[i];
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x, y, radius + 2, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = COLORS[i];
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#ffffff";
+          ctx.stroke();
+
+          const label = LABELS[i];
+          ctx.font = "700 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          const metrics = ctx.measureText(label);
+          const padding = 5;
+          const boxW = metrics.width + padding * 2;
+          const boxH = 18;
+          let bx = x + radius + 5;
+          let by = y - boxH - 4;
+          if (bx + boxW > state.cssW - 3) bx = x - radius - 5 - boxW;
+          if (by < 3) by = y + radius + 4;
+          ctx.fillStyle = COLORS[i];
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, boxH, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, bx + padding, by + boxH / 2 + 0.5);
+          ctx.restore();
+        }
+      }
+
+      function eventToCanvas(event) {
+        const rect = canvas.getBoundingClientRect();
+        return [event.clientX - rect.left, event.clientY - rect.top];
+      }
+
+      function nearestHandle(cssX, cssY) {
+        if (!Array.isArray(state.corners)) return -1;
+        let best = -1;
+        let bestDistance = 24;
+        for (let i = 0; i < state.corners.length; i += 1) {
+          const [x, y] = originalToCss(state.corners[i]);
+          const distance = Math.hypot(cssX - x, cssY - y);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+          }
+        }
+        return best;
+      }
+
+      canvas.addEventListener("pointerdown", function (event) {
+        if (state.disabled || !state.corners) return;
+        const [x, y] = eventToCanvas(event);
+        const handle = nearestHandle(x, y);
+        if (handle < 0) return;
+        event.preventDefault();
+        state.dragging = handle;
+        state.hovered = handle;
+        try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+        draw();
+      });
+
+      canvas.addEventListener("pointermove", function (event) {
+        if (state.disabled || !state.corners) return;
+        const [x, y] = eventToCanvas(event);
+        if (state.dragging >= 0) {
+          event.preventDefault();
+          state.corners[state.dragging] = cssToOriginal(x, y);
+          draw();
+        } else {
+          const handle = nearestHandle(x, y);
+          if (handle !== state.hovered) {
+            state.hovered = handle;
+            canvas.style.cursor = handle >= 0 ? "grab" : "crosshair";
+            draw();
+          }
+        }
+      });
+
+      function finishDrag(event) {
+        if (state.dragging < 0) return;
+        event.preventDefault();
+        const index = state.dragging;
+        state.dragging = -1;
+        try { canvas.releasePointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+        draw();
+        const corners = state.corners.map(function (point) {
+          return [Number(point[0].toFixed(2)), Number(point[1].toFixed(2))];
+        });
+        setComponentValue({
+          revision: state.revision,
+          corners: corners,
+          handle: index,
+          token: Date.now(),
+        });
+      }
+
+      canvas.addEventListener("pointerup", finishDrag);
+      canvas.addEventListener("pointercancel", finishDrag);
+      canvas.addEventListener("pointerleave", function () {
+        if (state.dragging < 0 && state.hovered !== -1) {
+          state.hovered = -1;
+          draw();
+        }
+      });
+
+      function applyRender(args) {
+        args = args || {};
+        state.disabled = Boolean(args.disabled);
+        hint.textContent = state.disabled
+          ? "Corner editor is disabled for this item"
+          : "Drag a corner handle — pixel coordinates are applied when you release";
+        if (state.disabled) {
+          hint.innerHTML = "Corner editor is disabled for this item";
+        } else {
+          hint.innerHTML =
+            'Drag a corner handle — applied on release' +
+            '<span class="dot red"></span>TL' +
+            '<span class="dot green"></span>TR' +
+            '<span class="dot blue"></span>BR' +
+            '<span class="dot orange"></span>BL';
+        }
+
+        const incomingCorners = Array.isArray(args.corners)
+          ? args.corners.map(function (point) { return [Number(point[0]), Number(point[1])]; })
+          : null;
+        const incomingRevision = args.revision == null ? null : String(args.revision);
+
+        if (state.image && state.imageSrc === args.image) {
+          state.corners = incomingCorners;
+          state.revision = incomingRevision;
+          state.origW = Number(args.orig_width) || state.origW;
+          state.origH = Number(args.orig_height) || state.origH;
+          resize();
+          return;
+        }
+
+        state.corners = incomingCorners;
+        state.revision = incomingRevision;
+        state.origW = Number(args.orig_width) || 0;
+        state.origH = Number(args.orig_height) || 0;
+        state.imageSrc = args.image || null;
+        state.image = null;
+        if (!args.image) {
+          setFrameHeight(70);
+          return;
+        }
+        const image = new Image();
+        image.onload = function () {
+          state.image = image;
+          state.origW = Number(args.orig_width) || image.naturalWidth;
+          state.origH = Number(args.orig_height) || image.naturalHeight;
+          resize();
+        };
+        image.onerror = function () {
+          hint.textContent = "Could not display image preview in the corner editor";
+          setFrameHeight(70);
+        };
+        image.src = args.image;
+      }
+
+      window.addEventListener("message", function (event) {
+        const data = event.data;
+        if (!data || data.type !== "streamlit:render") return;
+        applyRender(data.args || {});
+      });
+      window.addEventListener("resize", resize);
+
+      setReady();
+    })();
+  </script>
+</body>
+</html>

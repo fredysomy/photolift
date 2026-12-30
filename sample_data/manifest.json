@@ -1,0 +1,78 @@
+{
+  "description": "Synthetic overhead PhotoLift samples with _0/_1 burst pairs",
+  "background_reference": "background.jpg",
+  "groups": [
+    {
+      "group": "001",
+      "files": [
+        "sample_001_0.jpg",
+        "sample_001_1.jpg"
+      ],
+      "expected": "clean",
+      "note": "Landscape 3:2, both frames clean and stackable"
+    },
+    {
+      "group": "002",
+      "files": [
+        "sample_002_0.jpg",
+        "sample_002_1.jpg"
+      ],
+      "expected": "clean",
+      "note": "Portrait 3:2 with tilt"
+    },
+    {
+      "group": "003",
+      "files": [
+        "sample_003_0.jpg",
+        "sample_003_1.jpg"
+      ],
+      "expected": "clean",
+      "note": "Square print with slight perspective"
+    },
+    {
+      "group": "004",
+      "files": [
+        "sample_004_0.jpg",
+        "sample_004_1.jpg"
+      ],
+      "expected": "review",
+      "note": "Incomplete: right side is cut off by the frame"
+    },
+    {
+      "group": "005",
+      "files": [
+        "sample_005_0.jpg",
+        "sample_005_1.jpg"
+      ],
+      "expected": "review",
+      "note": "Empty board; no photograph placed"
+    },
+    {
+      "group": "006",
+      "files": [
+        "sample_006_0.jpg",
+        "sample_006_1.jpg"
+      ],
+      "expected": "review",
+      "note": "Blurry: excessive defocus on print interior"
+    },
+    {
+      "group": "007",
+      "files": [
+        "sample_007_0.jpg",
+        "sample_007_1.jpg"
+      ],
+      "expected": "review",
+      "note": "Glare: large clipped reflection on print interior"
+    },
+    {
+      "group": "008",
+      "files": [
+        "sample_008_0.jpg",
+        "sample_008_1.jpg"
+      ],
+      "expected": "distinct",
+      "note": "Close in time with matching _0/_1 base, but different photos; must not deduplicate"
+    }
+  ]
+}

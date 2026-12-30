@@ -1,0 +1,17 @@
+[project]
+name = "photolift"
+version = "1.0.0"
+description = "PhotoLift: automatic cropping, orientation fixing, stacking, and review for overhead photo captures"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

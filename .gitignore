@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Generated batch artifacts
+review/queue.json
+review/processing_report.csv
+review/previews/
+review/logs/
+rejected/duplicates/
+rejected/manual/
+output/*.jpg
+output/*.jpeg
+output/*.JPG
+output/*.JPEG
+output/*.csv
+debug/*.jpg
+logs/
+
+# Generated demo runs
+sample_output/
+sample_review/
+sample_rejected/
+sample_debug/
